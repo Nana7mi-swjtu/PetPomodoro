@@ -1,14 +1,32 @@
 #include "Input.h"
 #include "config.h"
 
+namespace {
+
+// 四相编码器状态转移表，非法跳变和抖动返回 0。
+// 状态编码: bit1=CLK, bit0=DT
+constexpr int8_t kEncoderTransitionTable[16] = {
+    0, -1,  1,  0,
+    1,  0,  0, -1,
+   -1,  0,  0,  1,
+    0,  1, -1,  0
+};
+
+static uint8_t readEncoderState() {
+    return static_cast<uint8_t>((digitalRead(EC11_CLK) << 1) |
+                                 digitalRead(EC11_DT));
+}
+
+} // namespace
+
 void Input::begin() {
     pinMode(EC11_CLK, INPUT_PULLUP);
     pinMode(EC11_DT, INPUT_PULLUP);
     pinMode(EC11_SW, INPUT_PULLUP);
     pinMode(BTN_PIN, INPUT_PULLUP);
 
-    lastClkState = digitalRead(EC11_CLK);
-    lastDtState = digitalRead(EC11_DT);
+    lastEncoderState = readEncoderState();
+    encoderDeltaAccum = 0;
     lastBtnState = digitalRead(BTN_PIN);
     lastKnobSwState = digitalRead(EC11_SW);
 
@@ -20,15 +38,35 @@ void Input::begin() {
 }
 
 void Input::scan() {
-    // EC11 旋转检测
-    int clkState = digitalRead(EC11_CLK);
-    if (clkState != lastClkState && millis() - lastDebounceTime[0] > DEBOUNCE_MS) {
-        if (clkState == LOW) {  // 下降沿
-            int dtState = digitalRead(EC11_DT);
-            pendingEvent = (dtState == LOW) ? EVENT_ROTATE_RIGHT : EVENT_ROTATE_LEFT;
+    // EC11 旋转检测: 采用四相状态机，只在完整步进完成后发出方向事件。
+    uint8_t encoderState = readEncoderState();
+    if (encoderState != lastEncoderState) {
+        uint8_t transition = static_cast<uint8_t>((lastEncoderState << 2) | encoderState);
+        int8_t step = kEncoderTransitionTable[transition];
+
+        if (step != 0) {
+            encoderDeltaAccum += step;
+
+            // EC11 常见静止位是 CLK=HIGH, DT=HIGH，对应 0b11。
+            // 原有逻辑中 11->10->00->01->11 被判定为“右转”，这里保持相同语义。
+            if (encoderState == 0b11) {
+                if (encoderDeltaAccum <= -4) {
+                    pendingEvent = EVENT_ROTATE_RIGHT;
+                    encoderDeltaAccum = 0;
+                } else if (encoderDeltaAccum >= 4) {
+                    pendingEvent = EVENT_ROTATE_LEFT;
+                    encoderDeltaAccum = 0;
+                } else {
+                    // 回到卡点但没形成完整步进，视为抖动，丢弃残留量。
+                    encoderDeltaAccum = 0;
+                }
+            }
+        } else if (encoderState == 0b11) {
+            // 非法跳变后回到稳定卡点，也清空残留状态。
+            encoderDeltaAccum = 0;
         }
-        lastClkState = clkState;
-        lastDebounceTime[0] = millis();
+
+        lastEncoderState = encoderState;
     }
 
     // EC11 按键
@@ -56,15 +94,4 @@ InputEvent Input::getEvent() {
     InputEvent event = pendingEvent;
     pendingEvent = EVENT_NONE;
     return event;
-}
-
-int Input::readWithDebounce(int pin, int lastState, int idx) {
-    int reading = digitalRead(pin);
-    if (reading != lastState) {
-        lastDebounceTime[idx] = millis();
-    }
-    if (millis() - lastDebounceTime[idx] > DEBOUNCE_MS) {
-        return reading;
-    }
-    return lastState;
 }

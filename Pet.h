@@ -2,7 +2,8 @@
 #define PET_H
 
 #include <Arduino.h>
-#include <TFT_eSPI.h>
+#include "config.h"
+#include <Adafruit_GFX.h>
 #include "Pomodoro.h"
 
 // ==================== 精灵参数 ====================
@@ -13,26 +14,28 @@
 // 颜色索引
 enum PetColor {
     PC_TRANS = 0,  // 透明
-    PC_BLACK,      // 轮廓 / 眼睛
-    PC_BODY,       // 身体 (黄色)
-    PC_WHITE,      // 眼白 / 高光
-    PC_PINK,       // 腮红 / 嘴巴
+    PC_BLACK,      // 外轮廓 / 瞳孔
+    PC_GLOW,       // 外发光
+    PC_BODY,       // 主体橘色
+    PC_LIGHT,      // 亮部橘色
+    PC_EYE,        // 琥珀色眼睛
+    PC_PINK,       // 耳内 / 鼻子
 };
 
 // 宠物状态（与 Pomodoro 模式 + 情况对应）
 enum PetState {
-    PET_FOCUS,       // 专注：戴眼镜看书
-    PET_BREAK,       // 休息：开心/玩耍
-    PET_SLEEP,       // 长休息：睡觉
-    PET_SAD,         // 中途放弃：哭泣
-    PET_HAPPY,       // 完成番茄：开心跳跃
+    PET_FOCUS,       // 专注：认真猫
+    PET_BREAK,       // 休息：放松猫
+    PET_SLEEP,       // 长休息：睡觉猫
+    PET_SAD,         // 中途放弃：委屈猫
+    PET_HAPPY,       // 完成番茄：庆祝猫
 };
 
 class Pet {
 public:
     void begin();
-    void update(const PomodoroState &state);
-    void draw(TFT_eSPI &tft, int x, int y);
+    bool update(const PomodoroState &state);
+    void draw(Adafruit_GFX &tft, int x, int y);
 
 private:
     PetState petState;

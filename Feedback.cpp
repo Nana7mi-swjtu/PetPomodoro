@@ -1,8 +1,6 @@
 #include "Feedback.h"
 #include "config.h"
 
-extern void logDebug(const char *fmt, ...);
-
 // ==================== LEDC buzzer (ESP32 Arduino 3.x API) ====================
 
 static const uint8_t BUZZER_LEDC_RESOLUTION = 10;
@@ -48,55 +46,28 @@ void Feedback::begin() {
 
     // WS2812 (Adafruit_NeoPixel, RMT driver)
     stripMutex = xSemaphoreCreateMutex();
-    logDebug("[feedback] mutex=%s", stripMutex != NULL ? "ok" : "fail");
 
     if (ENABLE_LED_RING) {
-        logDebug("[feedback] led ctor");
         strip = Adafruit_NeoPixel(LED_COUNT, LED_PIN, NEO_GRB + NEO_KHZ800);
-        logDebug("[feedback] led begin");
         strip.begin();
-        logDebug("[feedback] led clear");
         strip.show();               // clear buffer
         strip.setBrightness(LED_BRIGHTNESS_IDLE);
-        logDebug("[feedback] led ready");
-    } else {
-        logDebug("[feedback] led skipped");
     }
 
     // Buzzer pin
     if (ENABLE_BUZZER) {
-        logDebug("[feedback] buzzer attach");
-        bool buzzerAttached = ledcAttach(BUZZER_PIN,
-                                         BUZZER_LEDC_INITIAL_FREQ,
-                                         BUZZER_LEDC_RESOLUTION);
+        ledcAttach(BUZZER_PIN, BUZZER_LEDC_INITIAL_FREQ, BUZZER_LEDC_RESOLUTION);
         ledcWrite(BUZZER_PIN, 0);
-        logDebug("[feedback] buzzer %s", buzzerAttached ? "ready" : "attach failed");
-    } else {
-        logDebug("[feedback] buzzer skipped");
     }
 
     // Servo (native LEDC PWM, ESP32 Arduino 3.x API)
     if (ENABLE_SERVO) {
-        logDebug("[feedback] servo attach pin=%u freq=%u res=%u",
-                 static_cast<unsigned>(SERVO_PIN),
-                 static_cast<unsigned>(SERVO_LEDC_FREQ),
-                 static_cast<unsigned>(SERVO_LEDC_RESOLUTION));
         servoReady = ledcAttach(SERVO_PIN, SERVO_LEDC_FREQ, SERVO_LEDC_RESOLUTION);
-        logDebug("[feedback] servo %s", servoReady ? "attached" : "attach failed");
 
         if (servoReady) {
-            logDebug("[feedback] servo center");
             servoWriteAngle(90);
             vTaskDelay(pdMS_TO_TICKS(300));
-
-            if (SERVO_SELF_TEST_ON_BOOT) {
-                servoSelfTest();
-            }
-
-            logDebug("[feedback] servo ready");
         }
-    } else {
-        logDebug("[feedback] servo skipped");
     }
 }
 
@@ -254,14 +225,6 @@ void Feedback::servoWriteAngle(int angle) {
     uint32_t pulseUs = map(angle, 0, 180, SERVO_MIN_PULSE_US, SERVO_MAX_PULSE_US);
     uint32_t duty = (pulseUs * SERVO_LEDC_MAX_DUTY + SERVO_PERIOD_US / 2) / SERVO_PERIOD_US;
     ledcWrite(SERVO_PIN, duty);
-}
-
-void Feedback::servoSelfTest() {
-    if (!ENABLE_SERVO || !servoReady) return;
-    logDebug("[feedback] servo self-test");
-    servoMove(60);
-    servoMove(120);
-    servoMove(90);
 }
 
 void Feedback::servoMove(int angle) {

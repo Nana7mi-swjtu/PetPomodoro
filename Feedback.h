@@ -44,7 +44,6 @@ private:
     void updateLEDEmotion(const char *emotion);
 
     void servoWriteAngle(int angle);
-    void servoSelfTest();
     void servoMove(int angle);
     void servoTailWag();
 };
