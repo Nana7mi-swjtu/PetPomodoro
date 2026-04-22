@@ -263,30 +263,32 @@ enum FeedbackEvent {
 `vTaskPomodoro` 当前会发送：
 
 - `FB_START`：阶段从未运行变为运行，且剩余时间等于总时间
-- `FB_END`：检测到模式变化
+- `FB_END`：检测到模式变化，且不是专注完成
 - `FB_COMPLETE`：累计完成数增加时，同时写入 NVS
 
-`FB_TIMEOUT` 和 `FB_ROTATE_CLICK` 已实现播放逻辑，但当前入口代码没有触发它们。
+`FB_COMPLETE` 会播放完成旋律并触发快乐灯效。`FB_TIMEOUT` 和 `FB_ROTATE_CLICK` 已实现播放逻辑，但当前入口代码没有触发它们。
 
 ### 6.2 蜂鸣器
 
-蜂鸣器使用 ESP32 Arduino 3.x LEDC API：
+蜂鸣器使用 ESP32 Arduino 3.x LEDC API，当前实现与独立测试程序 `D:\Documents\Arduino\0417\buzzer\buzzer.ino` 保持一致：初始化时只绑定一次引脚，播放时用 `ledcChangeFrequency()` 改频率。
 
 ```c
-ledcAttach(BUZZER_PIN, freq, 16);
-ledcWrite(BUZZER_PIN, 32768);
+ledcAttach(BUZZER_PIN, 440, 10);
+ledcChangeFrequency(BUZZER_PIN, freq, 10);
+ledcWrite(BUZZER_PIN, 511);
 ```
 
 当前音效：
 
 | 事件 | 音效 |
 |------|------|
-| `FB_START` | 880Hz，3000ms |
-| `FB_END` | 660Hz，3000ms |
-| `FB_TIMEOUT` | 440Hz，320ms，重复 3 次，中间间隔 180ms |
-| `FB_ROTATE_CLICK` | 1200Hz，80ms |
+| `FB_START` | C5-E5-G5 上行三音，约 0.3 秒 |
+| `FB_END` | G5-E5-C5 下行三音，约 0.3 秒 |
+| `FB_COMPLETE` | C5-E5-G5-C6-G5-C6 完成旋律，约 0.9 秒 |
+| `FB_TIMEOUT` | A4-A4-E4 警示三音，约 0.8 秒 |
+| `FB_ROTATE_CLICK` | 1200Hz，25ms |
 
-`buzzerNoTone()` 会写入 0 占空比并 `ledcDetach(BUZZER_PIN)`。
+`buzzerNoTone()` 只写入 0 占空比静音，不再 `ledcDetach(BUZZER_PIN)`，避免每次音效重复 attach/detach。
 
 ### 6.3 WS2812 LED 环
 

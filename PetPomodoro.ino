@@ -138,7 +138,7 @@ void vTaskPomodoro(void *param) {
             xQueueSend(xFeedbackQueue, &fbEvt, 0);
         }
 
-        if (phaseEnded) {
+        if (phaseEnded && !focusCompleted) {
             fbEvt = FB_END;
             xQueueSend(xFeedbackQueue, &fbEvt, 0);
         }

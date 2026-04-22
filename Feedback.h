@@ -34,9 +34,12 @@ private:
 
     void buzzerTone(uint32_t freq, uint32_t durationMs);
     void buzzerNoTone();
+    void buzzerRest(uint32_t durationMs);
+    void playNote(uint32_t freq, uint32_t durationMs, uint32_t restMs);
 
     void playStartSound();
     void playEndSound();
+    void playCompleteSound();
     void playTimeoutSound();
     void playRotateClick();
     void updateLEDEmotion(const char *emotion);
