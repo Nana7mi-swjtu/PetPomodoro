@@ -25,6 +25,7 @@
 
 // SG90 舵机
 #define SERVO_PIN 2
+#define SERVO_SELF_TEST_ON_BOOT true
 
 // 无源蜂鸣器
 #define BUZZER_PIN 18
@@ -33,7 +34,7 @@
 
 #define ENABLE_LED_RING  true
 #define ENABLE_BUZZER    true
-#define ENABLE_SERVO     false
+#define ENABLE_SERVO     true
 
 // ==================== LED 安全参数 ====================
 

@@ -3,7 +3,6 @@
 
 #include <Arduino.h>
 #include <Adafruit_NeoPixel.h>
-#include <ESP32Servo.h>
 #include <freertos/semphr.h>
 #include "config.h"
 
@@ -29,8 +28,8 @@ public:
 
 private:
     Adafruit_NeoPixel strip;
-    Servo servo;
     SemaphoreHandle_t stripMutex;
+    bool servoReady;
 
     void buzzerTone(uint32_t freq, uint32_t durationMs);
     void buzzerNoTone();
@@ -44,6 +43,8 @@ private:
     void playRotateClick();
     void updateLEDEmotion(const char *emotion);
 
+    void servoWriteAngle(int angle);
+    void servoSelfTest();
     void servoMove(int angle);
     void servoTailWag();
 };

@@ -94,10 +94,11 @@ LCD 引脚目前在 `config.h` 中整段注释：
 ```c
 #define ENABLE_LED_RING  true
 #define ENABLE_BUZZER    true
-#define ENABLE_SERVO     false
+#define ENABLE_SERVO     true
+#define SERVO_SELF_TEST_ON_BOOT true
 ```
 
-当前默认启用 LED 环和蜂鸣器，舵机逻辑保留但默认跳过初始化与动作。
+当前默认启用 LED 环、蜂鸣器和舵机。启动时舵机会初始化到 90 度，并在 `SERVO_SELF_TEST_ON_BOOT` 开启时执行一次 60 -> 120 -> 90 度自检摆动；完成专注时执行摇尾巴动作。
 
 ### 3.3 LED 安全参数
 
@@ -317,15 +318,15 @@ feedback.updateLEDProgress(progress);
 
 ### 6.4 舵机
 
-舵机代码使用 `ESP32Servo`，但默认由 `ENABLE_SERVO false` 关闭：
+舵机使用 ESP32 Arduino 3.x 原生 LEDC PWM，当前由 `ENABLE_SERVO true` 启用。这样避免 `ESP32Servo::attach()` 在当前环境中卡住。
 
 ```c
-servo.setPeriodHertz(50);
-servo.attach(SERVO_PIN, 500, 2400);
-servo.write(90);
+ledcAttach(SERVO_PIN, 50, 14);
+// 500us ~ 2400us 脉宽映射到 0 ~ 180 度
+ledcWrite(SERVO_PIN, duty);
 ```
 
-`servoTailWag()` 会在 120 度和 60 度之间摆动 3 次，最后回到 90 度。
+启动日志会打印舵机 PWM 参数和 attach 结果。`servoTailWag()` 会在 120 度和 60 度之间摆动 3 次，最后回到 90 度。
 
 ---
 
@@ -418,7 +419,6 @@ Done: N
 | 库 | 当前用途 | 说明 |
 |----|----------|------|
 | `Adafruit_NeoPixel` | WS2812 LED 环 | 当前活动路径使用 |
-| `ESP32Servo` | SG90 舵机 | 当前编译依赖，运行默认关闭 |
 | `Preferences` | NVS 存储 | ESP32 Arduino 核心内置 |
 | `FreeRTOS` | 任务与队列 | ESP32 Arduino 核心内置 |
 | `TFT_eSPI` | LCD UI 与宠物绘制 | 入口未启用，但 `Display.cpp` 仍在工程中，编译时仍需要库 |
@@ -484,7 +484,7 @@ PetPomodoro/
 ├── Input.h             # 输入事件枚举与类声明
 ├── Input.cpp           # EC11 编码器和按键扫描
 ├── Feedback.h          # 反馈事件枚举、LED/蜂鸣器/舵机类声明
-├── Feedback.cpp        # Adafruit_NeoPixel、LEDC 蜂鸣器、ESP32Servo
+├── Feedback.cpp        # Adafruit_NeoPixel、LEDC 蜂鸣器、LEDC 舵机 PWM
 ├── Storage.h           # Preferences 存储类声明
 ├── Storage.cpp         # NVS 读写封装
 ├── Display.h           # TFT UI 类声明（当前入口未启用）
