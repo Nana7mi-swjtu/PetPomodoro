@@ -1,0 +1,17 @@
+# Crash dumps
+*.stackdump
+*.dmp
+
+# Arduino build output
+build/
+*.elf
+*.bin
+*.hex
+*.map
+
+# Editor/system files
+.DS_Store
+Thumbs.db
+.vscode/
+.claude/
+openspec/

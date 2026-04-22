@@ -1,0 +1,48 @@
+#ifndef FEEDBACK_H
+#define FEEDBACK_H
+
+#include <Arduino.h>
+#include <Adafruit_NeoPixel.h>
+#include <ESP32Servo.h>
+#include <freertos/semphr.h>
+#include "config.h"
+
+enum FeedbackEvent {
+    FB_NONE,
+    FB_START,          // 开始专注/休息
+    FB_END,            // 结束专注/休息
+    FB_COMPLETE,       // 完成专注后的庆祝效果
+    FB_TIMEOUT,        // 超时提醒
+    FB_ROTATE_CLICK,   // 旋钮咔嗒
+};
+
+class Feedback {
+public:
+    void begin();
+    void processEvents();
+
+    // 外部调用，推送事件
+    void pushEvent(FeedbackEvent event);
+
+    // 外部调用，LED 进度条
+    void updateLEDProgress(float progress);
+
+private:
+    Adafruit_NeoPixel strip;
+    Servo servo;
+    SemaphoreHandle_t stripMutex;
+
+    void buzzerTone(uint32_t freq, uint32_t durationMs);
+    void buzzerNoTone();
+
+    void playStartSound();
+    void playEndSound();
+    void playTimeoutSound();
+    void playRotateClick();
+    void updateLEDEmotion(const char *emotion);
+
+    void servoMove(int angle);
+    void servoTailWag();
+};
+
+#endif // FEEDBACK_H
