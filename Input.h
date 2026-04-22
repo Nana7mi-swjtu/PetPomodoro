@@ -18,8 +18,8 @@ public:
     InputEvent getEvent();
 
 private:
-    int lastClkState;
-    int lastDtState;
+    uint8_t lastEncoderState;
+    int8_t encoderDeltaAccum;
     int lastBtnState;
     int lastKnobSwState;
 
@@ -28,8 +28,6 @@ private:
     static const unsigned long DEBOUNCE_MS = 50;
 
     InputEvent pendingEvent;
-
-    int readWithDebounce(int pin, int lastState, int idx);
 };
 
 #endif // INPUT_H

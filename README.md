@@ -1,6 +1,6 @@
 # PetPomodoro 技术说明文档
 
-> ESP32 宠物番茄钟：当前代码版本以 EC11 输入、番茄钟状态机、WS2812 进度环、蜂鸣器反馈和串口诊断为主；LCD 显示与像素宠物源码保留，但在入口文件中暂时未启用。
+> ESP32 宠物番茄钟：当前代码版本启用 EC11 输入、番茄钟状态机、ST7789 LCD 像素宠物 UI、WS2812 进度环、蜂鸣器反馈和舵机反馈。
 
 ---
 
@@ -13,25 +13,25 @@ PetPomodoro.ino (入口)
 ├── Input.h/.cpp      - EC11 旋钮 + 独立按键输入扫描
 ├── Feedback.h/.cpp   - WS2812、蜂鸣器、舵机反馈
 ├── Storage.h/.cpp    - Preferences 持久化存档
-├── Display.h/.cpp    - TFT_eSPI LCD UI（当前入口未启用）
-└── Pet.h/.cpp        - 16x16 像素宠物动画（随 LCD UI 保留）
+├── Display.h/.cpp    - Adafruit_ST7789 LCD UI
+└── Pet.h/.cpp        - 16x16 像素宠物动画
 ```
 
-当前 `PetPomodoro.ino` 中 `Display` 相关 `#include`、全局对象和 `display.begin()` 调用都被注释。`vTaskDisplay` 仍存在，但职责已经改为周期性更新 WS2812 进度环，而不是渲染 TFT 屏幕。
+当前 `PetPomodoro.ino` 会初始化 `Display display`。`vTaskDisplay` 同时负责 TFT 屏幕渲染和 WS2812 进度环更新。
 
 ---
 
 ## 2. 运行模型
 
-项目基于 ESP32 Arduino + FreeRTOS。入口 `setup()` 初始化串口、队列、模块、存档，然后创建 4 个 FreeRTOS 任务。`loop()` 不再自删除，而是保持运行，每秒输出状态和任务栈水位，避免 Native USB/串口后台服务被一并结束。
+项目基于 ESP32 Arduino + FreeRTOS。入口 `setup()` 初始化队列、模块、存档，然后创建 4 个 FreeRTOS 任务。`loop()` 仅保持空转。
 
 ### 2.1 任务与队列
 
 | 任务名 | 核心 | 优先级 | 周期/等待 | 当前职责 |
 |--------|------|--------|-----------|----------|
-| `vTaskInput` | Core 0 | 3 | 20ms | 扫描 EC11 旋钮、旋钮按键、独立按键，向 `xInputQueue` 推送输入事件 |
+| `vTaskInput` | Core 0 | 3 | 5ms | 扫描 EC11 旋钮、旋钮按键、独立按键，向 `xInputQueue` 推送输入事件 |
 | `vTaskPomodoro` | Core 0 | 2 | 20ms | 清空输入队列、驱动番茄钟状态机、按 1s 间隔补偿 tick、向 `xFeedbackQueue` 推送反馈事件 |
-| `vTaskDisplay` | Core 1 | 2 | `DISPLAY_REFRESH_MS`，当前 100ms | 根据番茄钟进度调用 `feedback.updateLEDProgress()` |
+| `vTaskDisplay` | Core 1 | 2 | `DISPLAY_REFRESH_MS`，当前 100ms | 渲染 TFT UI，并根据番茄钟进度调用 `feedback.updateLEDProgress()` |
 | `vTaskFeedback` | Core 0 | 1 | 队列等待 50ms | 消费 `xFeedbackQueue`，调用 `feedback.pushEvent()` 播放音效/灯效/舵机动作 |
 
 队列定义：
@@ -48,36 +48,29 @@ InputTask --[xInputQueue]--> PomodoroTask --[xFeedbackQueue]--> FeedbackTask
                                   |
                                   v
                              DisplayTask
-                         (读取状态并更新 LED 进度)
+                         (读取状态、渲染 LCD、更新 LED 进度)
 ```
-
-### 2.2 串口诊断
-
-`logDebug()` 同时输出到 `Serial` 和 `Serial0`。`loop()` 每秒打印：
-
-- 任务句柄是否创建成功
-- 当前模式、剩余时间、运行状态、完成数、周期内完成数
-- `Input`、`Pomodoro`、`Display`、`Feedback` 的任务状态
-- 每个任务的 `uxTaskGetStackHighWaterMark()`
-
----
 
 ## 3. config.h 当前配置
 
 ### 3.1 引脚映射
 
-LCD 引脚目前在 `config.h` 中整段注释：
+LCD 引脚当前在 `config.h` 中启用：
 
 ```c
-// #define LCD_MOSI  11
-// #define LCD_SCLK  12
-// #define LCD_CS    10
-// #define LCD_DC    13
-// #define LCD_RST   14
-// #define LCD_BL    15
+#define LCD_MOSI  11
+#define LCD_SCLK  12
+#define LCD_CS    10
+#define LCD_DC    13
+#define LCD_RST   -1
+#define LCD_BL    15
+#define LCD_SPI_FREQUENCY 8000000
+#define LCD_SPI_MODE SPI_MODE0
+#define LCD_COLSTART 0
+#define LCD_ROWSTART 80
 ```
 
-当前启用/保留的外设引脚：
+当前启用的外设引脚：
 
 | ESP32 引脚 | 用途 |
 |-----------|------|
@@ -88,6 +81,11 @@ LCD 引脚目前在 `config.h` 中整段注释：
 | GPIO 4 | 独立开始/暂停按键 |
 | GPIO 2 | SG90 舵机 PWM |
 | GPIO 18 | 无源蜂鸣器 |
+| GPIO 11 | ST7789 MOSI |
+| GPIO 12 | ST7789 SCLK |
+| GPIO 10 | ST7789 CS |
+| GPIO 13 | ST7789 DC |
+| GPIO 15 | ST7789 BL |
 
 ### 3.2 外设开关
 
@@ -95,10 +93,9 @@ LCD 引脚目前在 `config.h` 中整段注释：
 #define ENABLE_LED_RING  true
 #define ENABLE_BUZZER    true
 #define ENABLE_SERVO     true
-#define SERVO_SELF_TEST_ON_BOOT true
 ```
 
-当前默认启用 LED 环、蜂鸣器和舵机。启动时舵机会初始化到 90 度，并在 `SERVO_SELF_TEST_ON_BOOT` 开启时执行一次 60 -> 120 -> 90 度自检摆动；完成专注时执行摇尾巴动作。
+当前默认启用 LED 环、蜂鸣器和舵机。启动时舵机会初始化到 90 度；完成专注时执行摇尾巴动作。
 
 ### 3.3 LED 安全参数
 
@@ -112,23 +109,21 @@ LCD 引脚目前在 `config.h` 中整段注释：
 
 ### 3.4 番茄钟时长
 
-当前代码处于测试时长配置：
+当前代码使用正式番茄钟时长：
 
 ```c
-#define FOCUS_DURATION_SEC      (1 * 30)
-#define SHORT_BREAK_SEC         (1 * 30)
-#define LONG_BREAK_SEC          (1 * 30)
+#define FOCUS_DURATION_SEC      (25 * 60)
+#define SHORT_BREAK_SEC         (5 * 60)
+#define LONG_BREAK_SEC          (15 * 60)
 #define FOCUS_SESSIONS_FOR_LONG 3
-#define MIN_DURATION_SEC        5
+#define MIN_DURATION_SEC        60
 #define MAX_DURATION_SEC        3600
 ```
-
-也就是专注、短休息、长休息都为 30 秒。注释里的 25/5/15 分钟不是当前宏值，需要恢复正式番茄钟时长时再改回对应秒数。
 
 ### 3.5 FreeRTOS 任务配置
 
 ```c
-#define TASK_DISPLAY_STACK   4096
+#define TASK_DISPLAY_STACK   6144
 #define TASK_INPUT_STACK     2048
 #define TASK_FEEDBACK_STACK  2048
 #define TASK_POMODORO_STACK  2048
@@ -224,10 +219,11 @@ enum InputEvent {
 
 所有输入引脚使用 `INPUT_PULLUP`。`Input::scan()` 的当前规则：
 
-- EC11 `CLK` 发生变化且超过 50ms 消抖窗口时处理
-- 只在 `CLK` 下降沿读取 `DT`
-- `DT == LOW` 判定为 `EVENT_ROTATE_RIGHT`
-- `DT == HIGH` 判定为 `EVENT_ROTATE_LEFT`
+- EC11 旋转不再使用单边沿 `CLK/DT` 判定，而是读取 `(CLK << 1) | DT` 的 2bit 状态
+- 通过 4 相状态转移表过滤非法跳变和接点抖动，只累计合法顺/逆时针步进
+- 仅在状态回到稳定卡点 `11` 且累计达到完整一格时发出旋转事件
+- 当前映射保持原有语义：顺时针一格触发 `EVENT_ROTATE_RIGHT`，逆时针一格触发 `EVENT_ROTATE_LEFT`
+- 输入任务扫描周期从 `20ms` 降为 `5ms`，避免漏采编码器中间状态
 - EC11 按键按下低电平触发 `EVENT_KNOB_PRESS`
 - 独立按键按下低电平触发 `EVENT_BTN_PRESS`
 
@@ -271,7 +267,7 @@ enum FeedbackEvent {
 
 ### 6.2 蜂鸣器
 
-蜂鸣器使用 ESP32 Arduino 3.x LEDC API，当前实现与独立测试程序 `D:\Documents\Arduino\0417\buzzer\buzzer.ino` 保持一致：初始化时只绑定一次引脚，播放时用 `ledcChangeFrequency()` 改频率。
+蜂鸣器使用 ESP32 Arduino 3.x LEDC API：初始化时只绑定一次引脚，播放时用 `ledcChangeFrequency()` 改频率。
 
 ```c
 ledcAttach(BUZZER_PIN, 440, 10);
@@ -326,7 +322,7 @@ ledcAttach(SERVO_PIN, 50, 14);
 ledcWrite(SERVO_PIN, duty);
 ```
 
-启动日志会打印舵机 PWM 参数和 attach 结果。`servoTailWag()` 会在 120 度和 60 度之间摆动 3 次，最后回到 90 度。
+`servoTailWag()` 会在 120 度和 60 度之间摆动 3 次，最后回到 90 度。
 
 ---
 
@@ -348,14 +344,13 @@ const char *Storage::KEY_COMPLETED = "completed";
 
 ---
 
-## 8. LCD 与宠物模块状态
+## 8. LCD 与宠物模块
 
-`Display.h/.cpp` 和 `Pet.h/.cpp` 仍保留完整源码，但当前入口没有启用 LCD。
+`Display.h/.cpp` 和 `Pet.h/.cpp` 当前已接入入口文件。启动流程会调用 `display.begin()`，显示任务每 100ms 调用 `display.render(state)`。
 
-如果重新启用 LCD，需要至少恢复：
+入口中的关键调用：
 
 ```c
-#include <TFT_eSPI.h>
 #include "Display.h"
 
 Display display;
@@ -363,9 +358,11 @@ display.begin();
 display.render(state);
 ```
 
-同时需要恢复 `config.h` 中 LCD 引脚定义，并确保 `TFT_eSPI/User_Setup.h` 与实际 ST7789 接线一致。
+`Display::begin()` 会拉高 `LCD_BL` 背光引脚，并先通过独立的 `SPIClass lcdSpi(HSPI)` 调用 `lcdSpi.begin(LCD_SCLK, -1, LCD_MOSI, LCD_CS)` 绑定 ESP32-S3 的硬件 SPI 引脚，然后通过 `Adafruit_ST7789(&lcdSpi, LCD_CS, LCD_DC, LCD_RST)` 初始化 TFT 和宠物动画。当前资料显示该模块未引出独立 `RST`，因此 `LCD_RST` 使用 `-1`。
 
-### 8.1 Display 模块保留行为
+`LCD_SPI_FREQUENCY`、`LCD_SPI_MODE`、`LCD_COLSTART`、`LCD_ROWSTART` 用来适配当前这块 ST7789 模块的 SPI 时序和显存偏移。当前固定使用 `8MHz`、`SPI_MODE0`、`rowstart=80`。
+
+### 8.1 Display 模块行为
 
 `Display::render()` 当前实现为全屏刷新：
 
@@ -376,7 +373,7 @@ display.render(state);
 5. 绘制进度条
 6. 绘制模式文字和 `Done` 计数
 
-保留布局：
+屏幕布局：
 
 ```text
 00:00:30
@@ -388,29 +385,33 @@ Focus / Break / Long Break
 Done: N
 ```
 
-注意：TFT 进度条源码使用 `remainingSec / totalSec`，因此显示的是剩余比例；WS2812 进度环使用 `1 - remainingSec / totalSec`，显示的是已完成比例。
+TFT 进度条和 WS2812 进度环都使用 `1 - remainingSec / totalSec`，显示已完成比例。
 
-### 8.2 Pet 模块保留行为
+### 8.2 Pet 模块行为
 
-宠物精灵为 16x16 像素，`PET_SCALE=6` 后显示为 96x96。每个状态 3 帧，每 500ms 切帧：
+宠物精灵为 16x16 像素，`PET_SCALE=6` 后显示为 96x96。当前版本的宠物主体是橘色 HUD 风猫脸：保留耳朵、眼睛、竖瞳、鼻口和外发光边，单个像素块内部再叠加横向扫描线明暗，整体更接近电子屏图标质感。每个状态 3 帧，每 500ms 切帧：
 
 | 状态 | 触发条件 | 动画 |
 |------|----------|------|
-| `PET_FOCUS` | 专注模式运行中 | 戴眼镜看书 |
-| `PET_BREAK` | 专注模式未运行，或短休息 | 开心/玩耍 |
-| `PET_SLEEP` | 长休息 | 睡觉 |
-| `PET_SAD` | `wasAbandoned=true` | 哭泣/缩起来 |
-| `PET_HAPPY` | `justCompleted` 上升沿后 5 秒内 | 开心跳跃 |
+| `PET_FOCUS` | 专注模式运行中 | 认真盯视，瞳孔轻微晃动 |
+| `PET_BREAK` | 专注模式未运行，或短休息 | 放松表情 |
+| `PET_SLEEP` | 长休息 | 闭眼睡觉，并显示简化呼吸/Zzz 变化 |
+| `PET_SAD` | `wasAbandoned=true` | 委屈表情和眼泪 |
+| `PET_HAPPY` | `justCompleted` 上升沿后 5 秒内 | 开心表情，嘴部和眼睛变化更明显 |
 
 颜色索引：
 
 | 索引 | 含义 | RGB565 |
 |------|------|--------|
 | 0 | 透明 | 跳过绘制 |
-| 1 | 黑色 | `0x0000` |
-| 2 | 身体黄 | `0xFBE4` |
-| 3 | 白色 | `0xFFFF` |
-| 4 | 粉色 | `0xF81F` |
+| 1 | 黑色轮廓/竖瞳 | `0x0000` |
+| 2 | 深橘发光边 | 运行时通过 `rgb565SwapRB(132, 52, 0)` 生成 |
+| 3 | 主体橘色 | 运行时通过 `rgb565SwapRB(245, 132, 32)` 生成 |
+| 4 | 亮部橘色 | 运行时通过 `rgb565SwapRB(255, 192, 92)` 生成 |
+| 5 | 琥珀色眼睛 | 运行时通过 `rgb565SwapRB(255, 224, 110)` 生成 |
+| 6 | 粉色耳内/鼻子 | 运行时通过 `rgb565SwapRB(255, 120, 104)` 生成 |
+
+绘制时不会直接整块 `fillRect()` 纯色，而是先根据颜色生成高亮/基色/阴影，再按横线填充，形成类似电子屏扫描线的明暗层次。
 
 ---
 
@@ -419,22 +420,19 @@ Done: N
 | 库 | 当前用途 | 说明 |
 |----|----------|------|
 | `Adafruit_NeoPixel` | WS2812 LED 环 | 当前活动路径使用 |
+| `Adafruit_ST7735 and ST7789` | ST7789 LCD 驱动 | 当前活动路径使用 |
+| `Adafruit_GFX` | LCD 图形和文字绘制 | 当前活动路径使用 |
 | `Preferences` | NVS 存储 | ESP32 Arduino 核心内置 |
 | `FreeRTOS` | 任务与队列 | ESP32 Arduino 核心内置 |
-| `TFT_eSPI` | LCD UI 与宠物绘制 | 入口未启用，但 `Display.cpp` 仍在工程中，编译时仍需要库 |
 
-如果恢复 ST7789 LCD，需要在 `TFT_eSPI/User_Setup.h` 中配置驱动、尺寸和 SPI 引脚，例如：
+LCD 初始化配置在 `Display.cpp` 中完成。当前使用独立的 `HSPI` 总线实例，并显式绑定项目里的自定义引脚：
 
-```c
-#define ST7789_DRIVER
-#define TFT_WIDTH  240
-#define TFT_HEIGHT 240
-#define TFT_MOSI   11
-#define TFT_SCLK   12
-#define TFT_CS     10
-#define TFT_DC     13
-#define TFT_RST    14
-#define LOAD_GLCD
+```cpp
+SPIClass lcdSpi(HSPI);
+lcdSpi.begin(LCD_SCLK, -1, LCD_MOSI, LCD_CS);
+Adafruit_ST7789 tft(&lcdSpi, LCD_CS, LCD_DC, LCD_RST);
+// 初始化阶段即按 LCD_SPI_FREQUENCY 与 LCD_SPI_MODE 发送命令
+// 然后根据模块设置 colstart / rowstart
 ```
 
 ---
@@ -445,20 +443,22 @@ Done: N
 
 | ESP32 引脚 | 模块 |
 |-----------|------|
+| GPIO 11 | ST7789 SDA / MOSI |
+| GPIO 12 | ST7789 SCL / CLK |
+| GPIO 10 | ST7789 CS |
+| GPIO 13 | ST7789 DC / RS |
+| GPIO 15 | ST7789 BL |
 | GPIO 7 | WS2812 数据 |
 | GPIO 38 | EC11 CLK |
 | GPIO 39 | EC11 DT |
 | GPIO 40 | EC11 SW |
 | GPIO 4 | 开始/暂停按键 |
+| GPIO 2 | SG90 舵机 PWM |
 | GPIO 18 | 无源蜂鸣器 |
 
-### 当前保留但默认未启用
+### LCD 接线
 
-| ESP32 引脚 | 模块 |
-|-----------|------|
-| GPIO 2 | SG90 舵机 PWM |
-
-### LCD 预留接线（当前代码中注释）
+资料目录 `...\\SPI154M1-240x240 - 原理图.pdf` 和 `丝印图.png` 对应的模块定义没有独立 `RST` 引脚；双排针丝印里，`BL / DC / GND / GND` 这一列对应外侧排针。按立板丝印图从左到右看，4 列分别是：`BL / CS`、`DC / SDA`、`GND / SCL`、`GND / 3V3`（前者外侧，后者内侧）。
 
 | ESP32 引脚 | ST7789 信号 |
 |-----------|-------------|
@@ -466,9 +466,8 @@ Done: N
 | GPIO 12 | SCL / CLK |
 | GPIO 10 | CS |
 | GPIO 13 | DC / RS |
-| GPIO 14 | RST |
 | GPIO 15 | BL |
-| 3.3V | VCC |
+| 3.3V | 3V3 |
 | GND | GND |
 
 ---
@@ -477,7 +476,7 @@ Done: N
 
 ```
 PetPomodoro/
-├── PetPomodoro.ino     # Arduino 入口、FreeRTOS 任务、串口诊断
+├── PetPomodoro.ino     # Arduino 入口、FreeRTOS 任务、模块初始化
 ├── config.h            # 引脚、外设开关、时长、任务配置
 ├── Pomodoro.h          # 番茄钟状态结构体与类声明
 ├── Pomodoro.cpp        # 倒计时、状态流转、模式切换
@@ -487,7 +486,7 @@ PetPomodoro/
 ├── Feedback.cpp        # Adafruit_NeoPixel、LEDC 蜂鸣器、LEDC 舵机 PWM
 ├── Storage.h           # Preferences 存储类声明
 ├── Storage.cpp         # NVS 读写封装
-├── Display.h           # TFT UI 类声明（当前入口未启用）
+├── Display.h           # Adafruit_ST7789 UI 类声明
 ├── Display.cpp         # TFT 布局、倒计时、进度条、宠物绘制
 ├── Pet.h               # 宠物精灵参数、颜色、状态枚举
 └── Pet.cpp             # 5 种状态 x 3 帧像素宠物动画
