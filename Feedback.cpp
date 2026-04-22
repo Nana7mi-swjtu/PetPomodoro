@@ -5,18 +5,33 @@ extern void logDebug(const char *fmt, ...);
 
 // ==================== LEDC buzzer (ESP32 Arduino 3.x API) ====================
 
+static const uint8_t BUZZER_LEDC_RESOLUTION = 10;
+static const uint32_t BUZZER_LEDC_INITIAL_FREQ = 440;
+static const uint32_t BUZZER_LEDC_MAX_DUTY = (1UL << BUZZER_LEDC_RESOLUTION) - 1;
+static const uint32_t BUZZER_LEDC_DUTY = BUZZER_LEDC_MAX_DUTY / 2;
+
 void Feedback::buzzerTone(uint32_t freq, uint32_t durationMs) {
     if (!ENABLE_BUZZER) return;
     if (freq == 0) return;
-    ledcAttach(BUZZER_PIN, freq, 16);
-    ledcWrite(BUZZER_PIN, 32768);  // 50% duty (16-bit)
+
+    ledcChangeFrequency(BUZZER_PIN, freq, BUZZER_LEDC_RESOLUTION);
+    ledcWrite(BUZZER_PIN, BUZZER_LEDC_DUTY);
     vTaskDelay(pdMS_TO_TICKS(durationMs));
 }
 
 void Feedback::buzzerNoTone() {
     if (!ENABLE_BUZZER) return;
     ledcWrite(BUZZER_PIN, 0);
-    ledcDetach(BUZZER_PIN);
+}
+
+void Feedback::buzzerRest(uint32_t durationMs) {
+    buzzerNoTone();
+    vTaskDelay(pdMS_TO_TICKS(durationMs));
+}
+
+void Feedback::playNote(uint32_t freq, uint32_t durationMs, uint32_t restMs) {
+    buzzerTone(freq, durationMs);
+    buzzerRest(restMs);
 }
 
 // ==================== Init ====================
@@ -41,10 +56,12 @@ void Feedback::begin() {
 
     // Buzzer pin
     if (ENABLE_BUZZER) {
-        logDebug("[feedback] buzzer pinMode");
-        pinMode(BUZZER_PIN, OUTPUT);
-        digitalWrite(BUZZER_PIN, LOW);
-        logDebug("[feedback] buzzer ready");
+        logDebug("[feedback] buzzer attach");
+        bool buzzerAttached = ledcAttach(BUZZER_PIN,
+                                         BUZZER_LEDC_INITIAL_FREQ,
+                                         BUZZER_LEDC_RESOLUTION);
+        ledcWrite(BUZZER_PIN, 0);
+        logDebug("[feedback] buzzer %s", buzzerAttached ? "ready" : "attach failed");
     } else {
         logDebug("[feedback] buzzer skipped");
     }
@@ -78,6 +95,7 @@ void Feedback::pushEvent(FeedbackEvent event) {
             playEndSound();
             break;
         case FB_COMPLETE:
+            playCompleteSound();
             if (ENABLE_LED_RING) {
                 updateLEDEmotion("happy");
             }
@@ -102,25 +120,38 @@ void Feedback::pushEvent(FeedbackEvent event) {
 // ==================== Buzzer sounds ====================
 
 void Feedback::playStartSound() {
-    buzzerTone(880, 3000);
+    playNote(523, 70, 25);   // C5
+    playNote(659, 70, 25);   // E5
+    playNote(784, 120, 0);   // G5
     buzzerNoTone();
 }
 
 void Feedback::playEndSound() {
-    buzzerTone(660, 3000);
+    playNote(784, 70, 30);   // G5
+    playNote(659, 70, 30);   // E5
+    playNote(523, 120, 0);   // C5
+    buzzerNoTone();
+}
+
+void Feedback::playCompleteSound() {
+    playNote(523, 80, 25);   // C5
+    playNote(659, 80, 25);   // E5
+    playNote(784, 80, 25);   // G5
+    playNote(1047, 180, 35); // C6
+    playNote(784, 80, 20);   // G5
+    playNote(1047, 220, 0);  // C6
     buzzerNoTone();
 }
 
 void Feedback::playTimeoutSound() {
-    for (int i = 0; i < 3; i++) {
-        buzzerTone(440, 320);
-        buzzerNoTone();
-        vTaskDelay(pdMS_TO_TICKS(180));
-    }
+    playNote(440, 180, 90);
+    playNote(440, 180, 90);
+    playNote(330, 280, 0);
+    buzzerNoTone();
 }
 
 void Feedback::playRotateClick() {
-    buzzerTone(1200, 80);
+    playNote(1200, 25, 0);
     buzzerNoTone();
 }
 
